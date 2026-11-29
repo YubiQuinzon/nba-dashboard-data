@@ -1,0 +1,36 @@
+name: Refresh scoring dashboard
+on:
+  schedule:
+    - cron: '37 17 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: nba-snapshot
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Download Kaggle data and validate snapshot
+        run: |
+          curl --fail --location --silent --show-error --retry 3 --max-time 900 \
+            'https://www.kaggle.com/api/v1/datasets/download/eoinamoore/historical-nba-data-and-player-box-scores' -o "$RUNNER_TEMP/nba.zip"
+          python refresh.py "$RUNNER_TEMP/nba.zip" snapshot.json
+      - name: Publish changed data
+        run: |
+          git add snapshot.json
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Refresh NBA scoring snapshot'
+            git push origin HEAD:main
+          fi
